@@ -147,6 +147,13 @@ test("worse while you wait fails Now and Short even when cash is inside the wind
   assert.equal(held[2].verdict, "park");
 });
 
+test("a known cover under 5x does not pass even when the fee rate is unsourced", () => {
+  const instant = terms({ cooldownDays: 0, queueMaxDays: 0, lossBearingDuringWait: false });
+  const thin = judgeTiers({ feeBackedPct: null, billPct: 4, capacityUsd: 40_000, terms: instant });
+  assert.ok(thin.every((tier) => tier.verdict === "do_not_park"));
+  assert.equal(thin[0].coverMultiple, 4);
+});
+
 test("a noise spread or thin cover fails every tier that can see the liquidity", () => {
   const instant = terms({ cooldownDays: 0, queueMaxDays: 0, lossBearingDuringWait: false });
   const noise = judgeTiers({ feeBackedPct: 4.1, billPct: 4, capacityUsd: 80_000, terms: instant });

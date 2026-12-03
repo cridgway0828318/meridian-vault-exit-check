@@ -6,13 +6,14 @@
   "description": "Read-only scorecard for Solana perp-DEX liquidity vaults: fee-backed yield versus the 13-week bill, and what a $10,000 position can withdraw today.",
   "scripts": {
     "start": "tsx src/server.ts",
-    "test": "tsx --test src/scorecard.test.ts src/pool.test.ts src/jlp.test.ts",
+    "test": "tsx --test src/scorecard.test.ts src/pool.test.ts src/jlp.test.ts src/markets.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "@noble/curves": "^1.9.1",
     "tsx": "^4.20.6"
   },
   "devDependencies": {

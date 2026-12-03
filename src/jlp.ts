@@ -234,6 +234,8 @@ export interface BuildInput {
   billError: string | null;
   probes: Record<string, BurnProbe>;
   coingecko: CoinGeckoSection;
+  /** Live GMTrade and Velocity cards. Omitted in unit tests, which keep the unsourced adapters. */
+  listed?: ListedVault[];
 }
 
 const POSITION_MICRO = BigInt(POSITION_USD) * MICRO;
@@ -294,7 +296,7 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
       exit: { ...emptyExit, daysToCash: daysToCash(terms) },
       pool: poolFacts(input, null),
       coingecko: input.coingecko,
-      otherVaults: listedVaults(input.bill?.couponEquivalentPct ?? null),
+      otherVaults: input.listed ?? listedVaults(input.bill?.couponEquivalentPct ?? null),
       notes,
     };
   }
@@ -414,7 +416,7 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
     },
     pool: poolFacts(input, info),
     coingecko,
-    otherVaults: listedVaults(billPct),
+    otherVaults: input.listed ?? listedVaults(billPct),
     notes,
   };
 }

@@ -169,6 +169,9 @@ function listedVault(vault: ListedVault): string {
   return `<article class="vault-card" id="vault-${esc(vault.id)}">
     <h3>${esc(vault.name)}</h3>
     <p class="path-note">${esc(vault.feeNote)}</p>
+    <div class="fact-grid">
+      ${vault.figures.map((figure) => field(figure.label, esc(figure.value), figure.source)).join("")}
+    </div>
     <div class="tiers">${vault.tiers.map((tier) => tierCard(tier)).join("")}</div>
     ${warningBlock(vault.flags.filter((flag) => flag.state === "yes").map((flag) => `${flag.label}. ${flag.detail}`))}
     <div class="flags">${vault.flags.map((flag) => flagChip(flag)).join("")}</div>

@@ -12,6 +12,12 @@ import {
   type TierVerdict,
 } from "./scorecard.js";
 
+export interface SourcedFigure {
+  label: string;
+  value: string;
+  source: string;
+}
+
 export interface ScoredVault {
   kind: "scored";
   id: string;
@@ -22,6 +28,7 @@ export interface ScoredVault {
   terms: ExitTerms;
   tiers: TierVerdict[];
   flags: StatusFlag[];
+  figures: SourcedFigure[];
   notes: string[];
 }
 
@@ -38,7 +45,7 @@ export function listedVaults(billPct: number | null): ListedVault[] {
   return [gmTrade(billPct), velocity(billPct), ...UNCOLLECTED];
 }
 
-const UNCOLLECTED: UncollectedVault[] = [
+export const UNCOLLECTED: UncollectedVault[] = [
   {
     kind: "uncollected",
     id: "imperial",
@@ -85,9 +92,10 @@ function gmTrade(billPct: number | null): ScoredVault {
       "worse-while-you-wait":
         "GMTrade docs describe an immediate pool sale when capacity remains. They do not freeze a request price. There is no Velocity-style lesser-of payout.",
       "deposits-paused": "Not read from GMTrade.",
-      "close-only": "Not read from GMTrade.",
+      "close-only": "No close-only flag was read.",
       "wind-down": "Not read from GMTrade.",
     }),
+    figures: [],
     notes: [
       "Exit capacity was not read. Docs say a sale that would push reserved tokens through the reserve factor, or trader PnL through MAX_PNL_FACTOR, is blocked until positions close or new deposits arrive. That wait has no sourced upper bound, so days to cash are unknown and no tier passes.",
       "Source: GMX providing-liquidity docs, which GMTrade uses for this pool design. No DefiLlama TVL.",
@@ -121,11 +129,11 @@ function velocity(billPct: number | null): ScoredVault {
     flags: statusFlags(terms, {
       "worse-while-you-wait":
         "Official rule: the payout is the lesser of the share value frozen at the request and the share value at completion. Gains during the wait do not accrue. Losses do.",
-      "deposits-paused":
-        "Not read. The November 2026 incident note said new deposits were still disabled; that was not re-checked on chain for this run.",
+      "deposits-paused": "Per-market insurance-fund Add pause was not read.",
       "close-only": "Not read.",
       "wind-down": "Not read. This is first-loss capital, not a documented wind-down.",
     }),
+    figures: [],
     notes: [
       "Docs say the unstaking cooldown defaults to 13 days and is configured per spot market. The live unstaking period was not read, so 13 is not the days-to-cash figure.",
       "Completing the unstake is also blocked while utilization or its TWAP is above 90%. That utilization was not read, so the wait is not a sourced finite number.",

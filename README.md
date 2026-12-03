@@ -22,7 +22,11 @@ Days to cash are `cooldownDays + queueMaxDays`. Either input left unsourced make
 
 **Worse while you wait.** If the exit pays the lesser of the value at the request and the value at completion — gains during the wait are forfeited, losses are not — Now and Short do not Park. The warning stays on the card for Long. Paused deposits, close-only, and wind-down are shown the same way. A flag that was not read stays **Unknown** and is not treated as a pass.
 
-This repository was built during the Long Tail hackathon window that opened on **1 December 2026**. Jupiter JLP is the live scorecard. GMTrade and Velocity have adapters for the exit rules that their docs state; balances, the live Velocity cooldown, and fee-backed APYs for those two were not read, so those numbers stay unavailable. Imperial, Flash, and Adrena are not collected.
+This repository was built during the Long Tail hackathon window that opened on **1 December 2026**. Jupiter JLP, GMTrade, and Velocity are read from official or on-chain sources. Imperial, Flash, and Adrena are not collected.
+
+GMTrade withdrawal capacity comes from the keeper GraphQL API at `keeper-prod-api.gmtrade.xyz`. For each market the account stores the pool token amounts, the open-interest token reserve, and `reserve_factor` (scale 10^20). A side can be withdrawn only while the remaining pool, multiplied by that factor, still covers the reserve. Dollars use the keeper oracle price. There is no fee-only APY on that API, so the yield test does not run. The cover figure is the deepest single market, not the sum of every pool.
+
+Velocity is the program `vELoC1audYbSYVRXn1vPaV8Axoa9oU6BYmNGZZBDZ1P`. Each `spot_market` account supplies the insurance-fund unstaking period, deposit and borrow balances, utilization TWAP, and the insurance-fund Add pause bit. The 90% gate is the program's `is_healthy_utilization` check. Vault balances are the `insurance_fund_vault` token accounts, valued with the Jupiter price API. The stats API `apy` field is not used: its unit and whether it is fee-only are not documented. The lesser-of payout rule is from the Velocity insurance-fund docs, so Now and Short do not Park.
 
 ## Run it locally
 

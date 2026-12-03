@@ -406,9 +406,16 @@ export function judgeTiers(input: {
         `Days to cash are ${days}, outside this ${tier.maxDays}-day window, so none of the exit capacity counts here.`,
       );
     }
+    let verdict = base.verdict;
+    if (verdict === "unavailable" && coverMultiple != null && coverMultiple < EXIT_COVER_MULTIPLE) {
+      verdict = "do_not_park";
+      reasons.unshift(
+        `Exit cover inside this ${tier.maxDays}-day window is ${formatMultiple(coverMultiple)}, under ${EXIT_COVER_MULTIPLE}×.`,
+      );
+    }
     return {
       ...tier,
-      verdict: base.verdict,
+      verdict,
       daysToCash: days,
       coverMultiple,
       countsLiquidity: counts,

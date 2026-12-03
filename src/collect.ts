@@ -9,7 +9,10 @@ import {
   type MarketPrice,
   type Scorecard,
 } from "./jlp.js";
+import { readGmMarkets, scoreGm } from "./gmtrade.js";
 import { JLP_MINT, JLP_POOL, PERPS_PROGRAM, decodePoolAccount, type DecodedPool } from "./pool.js";
+import { UNCOLLECTED } from "./vaults.js";
+import { readVelocityMarkets, scoreVelocity } from "./velocity.js";
 
 /** A pubkey with no tokens. The burn route will not simulate a fill for it. */
 const QUOTE_ONLY_PUBKEY = "4kTRBH7Sxnr4gWvaG4XxWyUEatZH4A427meo84xyzm1b";
@@ -17,7 +20,8 @@ const QUOTE_ONLY_PUBKEY = "4kTRBH7Sxnr4gWvaG4XxWyUEatZH4A427meo84xyzm1b";
 export async function collectScorecard(): Promise<Scorecard> {
   const config = loadConfig();
   const fetchedAt = new Date().toISOString();
-  const [infoResult, poolResult, supplyResult, priceResult, billResult, coingecko] = await Promise.all([
+  const [infoResult, poolResult, supplyResult, priceResult, billResult, coingecko, gmRead, velocityRead] =
+    await Promise.all([
     fetchJlpInfo(config.perpsApi),
     fetchPool(config.rpcUrl),
     fetchSupply(config.rpcUrl),
@@ -26,6 +30,8 @@ export async function collectScorecard(): Promise<Scorecard> {
     fetchCoinGecko({ key: config.coinGeckoKey, plan: config.coinGeckoPlan }).catch((error: unknown) =>
       emptyCoinGecko(error instanceof Error ? error.message : "CoinGecko request failed.", Boolean(config.coinGeckoKey)),
     ),
+    readGmMarkets(),
+    readVelocityMarkets(config.rpcUrl),
   ]);
 
   const probes: Record<string, BurnProbe> = {};
@@ -40,6 +46,7 @@ export async function collectScorecard(): Promise<Scorecard> {
     for (const [symbol, probe] of results) probes[symbol] = probe;
   }
 
+  const billPct = billResult.bill?.couponEquivalentPct ?? null;
   return buildJlpScorecard({
     fetchedAt,
     info: infoResult.info,
@@ -53,6 +60,11 @@ export async function collectScorecard(): Promise<Scorecard> {
     billError: billResult.error,
     probes,
     coingecko,
+    listed: [
+      scoreGm(billPct, gmRead.markets, gmRead.error),
+      scoreVelocity(billPct, velocityRead.markets, velocityRead.error),
+      ...UNCOLLECTED,
+    ],
   });
 }
 
