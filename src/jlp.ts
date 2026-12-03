@@ -3,17 +3,25 @@
  * facts into one scorecard. It does not invent a missing input.
  */
 
-import { UNCOLLECTED_VAULTS } from "./vaults.js";
+import { listedVaults, type ListedVault } from "./vaults.js";
 import {
   EXIT_COVER_MULTIPLE,
   MICRO,
   POSITION_USD,
   apyMatchesFeeApr,
-  judgePark,
+  compareToBill,
+  daysToCash,
+  judgeTiers,
+  noiseText,
   netUsdFromFeeBps,
+  prominentWarnings,
   removalFeeBps,
+  statusFlags,
   weightedChangePct,
   withdrawalCapacity,
+  type ExitTerms,
+  type StatusFlag,
+  type TierVerdict,
 } from "./scorecard.js";
 import type { DecodedPool } from "./pool.js";
 import { JLP_MINT, JLP_POOL } from "./pool.js";
@@ -153,6 +161,11 @@ export interface Scorecard {
     status: "live" | "unavailable";
   };
   verdict: "park" | "do_not_park" | "unavailable";
+  /** Now, Short, and Long. `verdict` is the Now tier. */
+  tiers: TierVerdict[];
+  terms: ExitTerms;
+  flags: StatusFlag[];
+  warnings: string[];
   beatsBill: boolean | null;
   coverPasses: boolean | null;
   noiseLabel: string | null;
@@ -204,7 +217,7 @@ export interface Scorecard {
     solanaError: string | null;
   };
   coingecko: CoinGeckoSection;
-  otherVaults: typeof UNCOLLECTED_VAULTS;
+  otherVaults: ListedVault[];
   notes: string[];
 }
 
@@ -250,7 +263,14 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
   };
 
   if (!info) {
-    const park = judgePark(null, input.bill?.couponEquivalentPct ?? null, null);
+    const terms = jlpTerms(input.pool);
+    const tiers = judgeTiers({
+      feeBackedPct: null,
+      billPct: input.bill?.couponEquivalentPct ?? null,
+      capacityUsd: null,
+      terms,
+    });
+    const flags = jlpFlags(terms);
     return {
       generatedAt: input.fetchedAt,
       positionUsd: POSITION_USD,
@@ -261,16 +281,20 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
         pool: JLP_POOL,
         status: "unavailable",
       },
-      verdict: park.verdict,
-      beatsBill: park.beatsBill,
-      coverPasses: park.coverPasses,
-      noiseLabel: park.noiseLabel,
-      reasons: park.reasons,
+      verdict: tiers[0].verdict,
+      tiers,
+      terms,
+      flags,
+      warnings: prominentWarnings(flags),
+      beatsBill: null,
+      coverPasses: null,
+      noiseLabel: null,
+      reasons: tiers[0].reasons,
       yield: emptyYield(input, null, null, "unavailable"),
-      exit: emptyExit,
+      exit: { ...emptyExit, daysToCash: daysToCash(terms) },
       pool: poolFacts(input, null),
       coingecko: input.coingecko,
-      otherVaults: UNCOLLECTED_VAULTS,
+      otherVaults: listedVaults(input.bill?.couponEquivalentPct ?? null),
       notes,
     };
   }
@@ -320,19 +344,28 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
   const coverMultiple = capacities.length ? Math.max(...capacities) / POSITION_USD : null;
   const anyOpen = paths.some((path) => path.open === true);
   const allClosed = paths.length > 0 && paths.every((path) => path.open === false);
-  const days = best ? 0 : null;
   let daysNote: string;
   if (best) {
-    daysNote = `0 days on the ${best.symbol} burn. The Pool account has no cooldown. Dollar value is the burn after the redeem fee. A non-stable receipt still has to be sold if you want dollars in a bank, and that sale is not given a protocol delay here.`;
+    daysNote = `0 days on the ${best.symbol} burn. Cooldown and queue are both sourced as 0, so this capacity counts in Now, Short, and Long. Dollar value is the burn after the redeem fee.`;
   } else if (allClosed) {
-    daysNote = "No redeem path can take a $10,000 burn today. There is no cooldown to wait out, so days to cash are not a number.";
+    daysNote = "Protocol delay is 0 days, and no redeem path can take $10,000, so cash inside every tier is zero.";
   } else if (!anyOpen) {
-    daysNote = "Days to cash are unavailable because no redeem path could be judged.";
+    daysNote = "Protocol delay is 0 days. Exit capacity was not judged, so the tiers do not pass.";
   } else {
-    daysNote = "A path looks open, but its redeem fee was not sourced, so withdrawable dollars and days to cash are not stated.";
+    daysNote = "Protocol delay is 0 days, but the redeem fee was not sourced, so withdrawable dollars are not stated.";
   }
 
-  const park = judgePark(feeBacked, input.bill?.couponEquivalentPct ?? null, coverMultiple);
+  const terms = jlpTerms(input.pool);
+  const billPct = input.bill?.couponEquivalentPct ?? null;
+  const tiers = judgeTiers({
+    feeBackedPct: feeBacked,
+    billPct,
+    capacityUsd: coverMultiple == null ? null : coverMultiple * POSITION_USD,
+    terms,
+  });
+  const flags = jlpFlags(terms);
+  const now = tiers[0];
+  const spread = feeBacked != null && billPct != null ? compareToBill(feeBacked, billPct) : null;
   const bufferBps = input.pool ? Number(input.pool.tokenWeightageBufferBps) : null;
 
   return {
@@ -345,11 +378,15 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
       pool: JLP_POOL,
       status: "live",
     },
-    verdict: park.verdict,
-    beatsBill: park.beatsBill,
-    coverPasses: park.coverPasses,
-    noiseLabel: park.noiseLabel,
-    reasons: park.reasons,
+    verdict: now.verdict,
+    tiers,
+    terms,
+    flags,
+    warnings: prominentWarnings(flags),
+    beatsBill: spread == null ? null : spread.comparison === "beats",
+    coverPasses: now.coverMultiple == null ? null : now.coverMultiple >= 5,
+    noiseLabel: spread?.comparison === "noise" ? noiseText() : null,
+    reasons: now.reasons,
     yield: {
       ...emptyYield(input, feeBacked, feeApr, identity),
       feeBackedBasis: basis,
@@ -362,7 +399,7 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
     },
     exit: {
       lockup: "None. Jupiter documents JLP as burnable at any time, and the Pool account has no cooldown field.",
-      daysToCash: days,
+      daysToCash: daysToCash(terms),
       daysNote,
       bestSymbol: best?.symbol ?? null,
       feeBps: best?.feeBps ?? null,
@@ -377,9 +414,35 @@ export function buildJlpScorecard(input: BuildInput): Scorecard {
     },
     pool: poolFacts(input, info),
     coingecko,
-    otherVaults: UNCOLLECTED_VAULTS,
+    otherVaults: listedVaults(billPct),
     notes,
   };
+}
+
+function jlpTerms(pool: DecodedPool | null): ExitTerms {
+  return {
+    cooldownDays: 0,
+    queueMaxDays: 0,
+    lossBearingDuringWait: false,
+    depositsPaused: pool ? pool.aumUsdMicro >= pool.maxAumUsdMicro : null,
+    closeOnly: false,
+    windDown: false,
+  };
+}
+
+function jlpFlags(terms: ExitTerms): StatusFlag[] {
+  return statusFlags(terms, {
+    "worse-while-you-wait":
+      "JLP has no cooldown. A burn is not priced off a value frozen at request.",
+    "deposits-paused":
+      terms.depositsPaused == null
+        ? "Pool account was not read, so the AUM cap was not checked."
+        : terms.depositsPaused
+          ? "On-chain AUM is at maxAumUsd, so the pool is not taking deposits."
+          : "On-chain AUM is below maxAumUsd. A single deposit can still be refused by the weight band.",
+    "close-only": "Jupiter JLP is the live pool, not a close-only residual.",
+    "wind-down": "Jupiter JLP is the live pool. Flash and Adrena are the wind-down residuals in this set.",
+  });
 }
 
 function emptyYield(

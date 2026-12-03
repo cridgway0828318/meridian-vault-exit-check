@@ -5,10 +5,12 @@ import {
   compareToBill,
   continuousApyPct,
   judgePark,
+  judgeTiers,
   netUsdFromFeeBps,
   noiseText,
   removalFeeBps,
   withdrawalCapacity,
+  type ExitTerms,
 } from "./scorecard.js";
 
 test("spreads under 0.25 pt are noise, and 0.25 pt is a real beat or miss", () => {
@@ -104,10 +106,73 @@ test("weight room matches the relative band, and a breach closes the path", () =
   assert.equal(netUsdFromFeeBps(10_000, 16), 9_984);
 });
 
+test("tiers count liquidity only inside the window, and unknown does not pass", () => {
+  const instant = terms({ cooldownDays: 0, queueMaxDays: 0, lossBearingDuringWait: false });
+  const parked = judgeTiers({ feeBackedPct: 8, billPct: 4, capacityUsd: 80_000, terms: instant });
+  assert.deepEqual(parked.map((tier) => tier.verdict), ["park", "park", "park"]);
+  assert.equal(parked[0].daysToCash, 0);
+  assert.equal(parked[0].coverMultiple, 8);
+
+  const week = terms({ cooldownDays: 8, queueMaxDays: 0, lossBearingDuringWait: false });
+  const mid = judgeTiers({ feeBackedPct: 8, billPct: 4, capacityUsd: 80_000, terms: week });
+  assert.deepEqual(mid.map((tier) => tier.verdict), ["do_not_park", "do_not_park", "park"]);
+  assert.equal(mid[0].coverMultiple, 0);
+  assert.equal(mid[2].coverMultiple, 8);
+  assert.equal(mid[2].daysToCash, 8);
+
+  const tooLong = terms({ cooldownDays: 31, queueMaxDays: 0, lossBearingDuringWait: false });
+  const none = judgeTiers({ feeBackedPct: 8, billPct: 4, capacityUsd: 80_000, terms: tooLong });
+  assert.ok(none.every((tier) => tier.verdict === "do_not_park"));
+  assert.ok(none.every((tier) => tier.coverMultiple === 0));
+
+  const unknownDays = terms({ cooldownDays: null, queueMaxDays: null, lossBearingDuringWait: false });
+  const missing = judgeTiers({ feeBackedPct: 8, billPct: 4, capacityUsd: 80_000, terms: unknownDays });
+  assert.ok(missing.every((tier) => tier.verdict === "unavailable"));
+  assert.ok(missing.every((tier) => tier.coverMultiple == null));
+});
+
+test("worse while you wait fails Now and Short even when cash is inside the window", () => {
+  const punitive = terms({ cooldownDays: 1, queueMaxDays: 0, lossBearingDuringWait: true });
+  const tiers = judgeTiers({ feeBackedPct: 8, billPct: 4, capacityUsd: 80_000, terms: punitive });
+  assert.equal(tiers[0].verdict, "do_not_park");
+  assert.equal(tiers[1].verdict, "do_not_park");
+  assert.equal(tiers[0].blockedByWorseWait, true);
+  assert.equal(tiers[2].verdict, "park");
+  assert.match(tiers[0].reasons[0], /Worse while you wait/);
+
+  const unknownRule = terms({ cooldownDays: 3, queueMaxDays: 0, lossBearingDuringWait: null });
+  const held = judgeTiers({ feeBackedPct: 8, billPct: 4, capacityUsd: 80_000, terms: unknownRule });
+  assert.equal(held[0].verdict, "unavailable");
+  assert.equal(held[1].verdict, "unavailable");
+  assert.equal(held[2].verdict, "park");
+});
+
+test("a noise spread or thin cover fails every tier that can see the liquidity", () => {
+  const instant = terms({ cooldownDays: 0, queueMaxDays: 0, lossBearingDuringWait: false });
+  const noise = judgeTiers({ feeBackedPct: 4.1, billPct: 4, capacityUsd: 80_000, terms: instant });
+  assert.ok(noise.every((tier) => tier.verdict === "do_not_park"));
+  assert.match(noise[0].reasons.join(" "), /spread under 0.25 pt, treat as noise/);
+
+  const thin = judgeTiers({ feeBackedPct: 8, billPct: 4, capacityUsd: 40_000, terms: instant });
+  assert.ok(thin.every((tier) => tier.verdict === "do_not_park" && tier.coverMultiple === 4));
+});
+
 test("published JLP-style APR compounds to the stated APY", () => {
   const apy = continuousApyPct(20.55);
   assert.ok(Math.abs(apy - 22.81) < 0.02);
 });
+
+function terms(overrides: Partial<ExitTerms>): ExitTerms {
+  return {
+    cooldownDays: null,
+    queueMaxDays: null,
+    lossBearingDuringWait: null,
+    depositsPaused: null,
+    closeOnly: null,
+    windDown: null,
+    ...overrides,
+  };
+}
 
 test("seven-day CoinGecko change uses the first and last chart points", () => {
   assert.equal(sevenDayChange({ prices: [[1, 100], [2, 90], [3, 110]] }), 10);

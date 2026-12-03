@@ -1,12 +1,8 @@
 import type { ExitPath, Scorecard } from "./jlp.js";
+import type { ListedVault } from "./vaults.js";
+import type { StatusFlag, TierVerdict } from "./scorecard.js";
 
 export function renderPage(scorecard: Scorecard): string {
-  const verdict =
-    scorecard.verdict === "park"
-      ? "Park"
-      : scorecard.verdict === "do_not_park"
-        ? "Do not park"
-        : "Incomplete";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -31,14 +27,18 @@ export function renderPage(scorecard: Scorecard): string {
   </header>
   <main id="dashboard">
     <section class="verdict" data-verdict="${esc(scorecard.verdict)}">
-      <p class="eyebrow">Jupiter JLP</p>
-      <h2>${esc(verdict)}</h2>
+      <p class="eyebrow">Jupiter JLP · time to cash ${scorecard.exit.daysToCash == null ? "unknown" : `${scorecard.exit.daysToCash} day${scorecard.exit.daysToCash === 1 ? "" : "s"}`}</p>
+      <div class="tiers">
+        ${scorecard.tiers.map((tier) => tierCard(tier)).join("")}
+      </div>
+      ${warningBlock(scorecard.warnings)}
+      <div class="flags">${scorecard.flags.map((flag) => flagChip(flag)).join("")}</div>
       <p class="lead">${scorecard.reasons.map((reason) => esc(reason)).join(" ")}</p>
       <dl class="verdict-stats">
         <div><dt>Fee-backed</dt><dd>${pct(scorecard.yield.feeBackedPct)}</dd></div>
         <div><dt>13-week bill</dt><dd>${pct(scorecard.yield.billPct)}</dd></div>
         <div><dt>Spread</dt><dd>${spread(scorecard.yield.spreadPt)}${scorecard.noiseLabel ? `<span class="noise">${esc(scorecard.noiseLabel)}</span>` : ""}</dd></div>
-        <div><dt>Exit cover</dt><dd>${multiple(scorecard.exit.coverMultiple)}</dd></div>
+        <div><dt>Days to cash</dt><dd>${scorecard.exit.daysToCash == null ? "Unknown" : String(scorecard.exit.daysToCash)}</dd></div>
       </dl>
     </section>
 
@@ -126,14 +126,7 @@ export function renderPage(scorecard: Scorecard): string {
 
     <section>
       <h3>Other vaults</h3>
-      <ul class="vaults">
-        ${scorecard.otherVaults
-          .map(
-            (vault) =>
-              `<li><strong>${esc(vault.name)}</strong> <span>Not collected</span><p>${esc(vault.note)}</p></li>`,
-          )
-          .join("")}
-      </ul>
+      ${scorecard.otherVaults.map((vault) => listedVault(vault)).join("")}
     </section>
 
     ${scorecard.notes.length ? `<section><h3>Source notes</h3><ul class="notes">${scorecard.notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul></section>` : ""}
@@ -146,6 +139,41 @@ export function renderPage(scorecard: Scorecard): string {
   </main>
 </body>
 </html>`;
+}
+
+function tierCard(tier: TierVerdict): string {
+  const title = tier.verdict === "park" ? "Park" : tier.verdict === "do_not_park" ? "Do not park" : "Incomplete";
+  const window =
+    tier.id === "now" ? "Same day, within 1 day" : tier.id === "short" ? "Within 7 days" : "Within 30 days";
+  return `<article class="tier" data-tier="${tier.id}" data-verdict="${tier.verdict}">
+    <p class="eyebrow">${esc(tier.label)} · ${esc(window)}</p>
+    <h2>${esc(title)}</h2>
+    <p>Days to cash ${tier.daysToCash == null ? "unknown" : String(tier.daysToCash)} · cover ${multiple(tier.coverMultiple)}</p>
+  </article>`;
+}
+
+function flagChip(flag: StatusFlag): string {
+  const text = flag.state === "yes" ? "Yes" : flag.state === "no" ? "No" : "Unknown";
+  return `<span class="flag" data-state="${flag.state}" title="${esc(flag.detail)}">${esc(flag.label)}: ${text}</span>`;
+}
+
+function warningBlock(warnings: string[]): string {
+  if (!warnings.length) return "";
+  return `<div class="warnings"><strong>Exit warning.</strong> ${warnings.map((warning) => esc(warning)).join(" ")}</div>`;
+}
+
+function listedVault(vault: ListedVault): string {
+  if (vault.kind === "uncollected") {
+    return `<article class="vault-card"><h3>${esc(vault.name)}</h3><p class="path-note">Not collected. ${esc(vault.note)}</p></article>`;
+  }
+  return `<article class="vault-card" id="vault-${esc(vault.id)}">
+    <h3>${esc(vault.name)}</h3>
+    <p class="path-note">${esc(vault.feeNote)}</p>
+    <div class="tiers">${vault.tiers.map((tier) => tierCard(tier)).join("")}</div>
+    ${warningBlock(vault.flags.filter((flag) => flag.state === "yes").map((flag) => `${flag.label}. ${flag.detail}`))}
+    <div class="flags">${vault.flags.map((flag) => flagChip(flag)).join("")}</div>
+    ${vault.notes.map((note) => `<p class="path-note">${esc(note)}</p>`).join("")}
+  </article>`;
 }
 
 function pathRow(path: ExitPath): string {

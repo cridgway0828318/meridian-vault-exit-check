@@ -45,6 +45,17 @@ const pool: DecodedPool = {
 test("JLP snapshot parks: fee APY is fee-backed, beats the bill, and covers 5x", () => {
   const card = buildJlpScorecard(baseInput());
   assert.equal(card.verdict, "park");
+  assert.deepEqual(
+    card.tiers.map((tier) => tier.id),
+    ["now", "short", "long"],
+  );
+  assert.ok(card.tiers.every((tier) => tier.verdict === "park"));
+  assert.ok(card.tiers.every((tier) => tier.daysToCash === 0 && tier.countsLiquidity === true));
+  assert.equal(card.terms.cooldownDays, 0);
+  assert.equal(card.terms.queueMaxDays, 0);
+  assert.equal(card.terms.lossBearingDuringWait, false);
+  assert.equal(card.flags.find((flag) => flag.id === "worse-while-you-wait")?.state, "no");
+  assert.equal(card.warnings.length, 0);
   assert.equal(card.yield.identity, "matches");
   assert.equal(card.yield.feeBackedPct, 22.81);
   assert.equal(card.yield.feeAprPct, 20.55);
@@ -79,9 +90,30 @@ test("a missing bill or pool does not become a zero or a Park", () => {
 
   const noPool = buildJlpScorecard({ ...baseInput(), pool: null, poolError: "rpc" });
   assert.equal(noPool.exit.bufferBps, null);
-  assert.equal(noPool.exit.daysToCash, null);
+  assert.equal(noPool.exit.daysToCash, 0);
   assert.ok(noPool.exit.paths.every((path) => path.open !== true));
   assert.equal(noPool.verdict, "unavailable");
+  assert.ok(noPool.tiers.every((tier) => tier.verdict === "unavailable"));
+});
+
+test("GMTrade stays incomplete and Velocity fails Now and Short on the lesser-of rule", () => {
+  const card = buildJlpScorecard(baseInput());
+  const gm = card.otherVaults.find((vault) => vault.kind === "scored" && vault.id === "gmtrade");
+  const velocity = card.otherVaults.find((vault) => vault.kind === "scored" && vault.id === "velocity");
+  assert.equal(gm?.kind, "scored");
+  assert.equal(velocity?.kind, "scored");
+  if (gm?.kind !== "scored" || velocity?.kind !== "scored") return;
+  assert.equal(gm.feeBackedPct, null);
+  assert.ok(gm.tiers.every((tier) => tier.verdict === "unavailable"));
+  assert.equal(velocity.terms.lossBearingDuringWait, true);
+  assert.equal(velocity.terms.cooldownDays, null);
+  assert.equal(velocity.tiers[0].verdict, "do_not_park");
+  assert.equal(velocity.tiers[1].verdict, "do_not_park");
+  assert.equal(velocity.tiers[0].blockedByWorseWait, true);
+  assert.equal(velocity.tiers[2].verdict, "unavailable");
+  assert.equal(velocity.feeBackedPct, null);
+  assert.match(velocity.notes.join(" "), /13 days/);
+  assert.equal(card.otherVaults.some((vault) => vault.kind === "uncollected" && vault.id === "imperial"), true);
 });
 
 test("an official burn rejection closes a path the weight model would leave open", () => {
